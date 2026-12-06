@@ -23,6 +23,17 @@
  * Why an "id" on every message?
  *   - ACKs refer to it, so the sender knows WHICH message arrived.
  *   - If the same id arrives twice, the receiver knows it is a duplicate.
+ *
+ * The two ACKs (rules for BOTH protocols):
+ *   1. Server ACK:   phone sends a chat -> server answers {"type":"ack","id":<id>}
+ *                    meaning "the server has your message". No ACK -> resend it.
+ *   2. Receiver ACK: phone receives a chat -> phone sends {"type":"ack","id":<id>}
+ *                    meaning "it reached me". The server keeps every chat until
+ *                    the receiver ACKs it, and sends it again when the receiver
+ *                    reconnects. This is what stops message LOSS when a phone
+ *                    drops (e.g. airplane mode) before the server notices.
+ *   Resending can create copies, so a phone shows a chat only if it has not
+ *   already shown that id (but it still ACKs it). This stops DUPLICATES.
  */
 
 const crypto = require('crypto');

@@ -46,16 +46,31 @@ Every message, on both protocols, is one JSON object:
 ACK: `{ "type": "ack", "id": "<id of the received message>", "timestamp": ... }`
 Error: `{ "type": "error", "id": "<id or null>", "reason": "...", "timestamp": ... }`
 
+### Delivery rules (both protocols)
+
+1. **Server ACK** - a phone sends a `chat`; the server answers `ack` with the same `id`
+   ("the server has it"). No ACK -> the phone sends it again.
+2. **Receiver ACK** - a phone receives a `chat`; it sends `{"type":"ack","id":"<that id>"}`
+   back ("it reached me"). The server keeps each chat until the receiver ACKs it and resends
+   unacknowledged chats when the receiver reconnects. **This prevents message loss** when a
+   phone drops before the server notices.
+3. **No duplicates** - resending can create copies, so a phone shows a chat only if it hasn't
+   already shown that `id` (it still ACKs it).
+4. **Encapsulation** - text is any Unicode (Arabic, quotes, `{}`, `|`, `\`, line breaks).
+   `JSON.stringify` escapes it, so one message is always one JSON line and arrives exactly as typed.
+
 ## Protocol A - JSON over WebSocket
 
 - Connect: `ws://<server-ip>:3000/ws?user=<name>`
 - One connection, used in **both directions** (full-duplex).
 - Each WebSocket text frame = exactly one JSON message.
 - Client sends a `chat` -> server answers on the same connection with `ack` or `error`.
-- Incoming messages arrive on the same connection at any time.
-- Heartbeat: the server sends a WebSocket `ping` every 15 s; the browser answers `pong`
-  automatically. A client that misses a pong (e.g. phone lost Wi-Fi) is disconnected,
-  so the metrics never count "ghost" connections.
+- Incoming messages arrive on the same connection at any time; the client answers each
+  with a receiver `ack` on the same connection.
+- Heartbeat: the server sends a WebSocket `ping` every 4 s; the browser answers `pong`
+  automatically. A client that misses a pong (e.g. airplane mode) is disconnected within
+  8 s, so the metrics never count "ghost" connections.
+- The client must reconnect by itself when the socket closes (the WebSocket API does not).
 
 ```
 Phone A                          Server
@@ -76,9 +91,13 @@ Phone A                          Server
 
   ```
 - Send: `POST /sse/send?user=<name>` with one JSON message as the body.
-  The HTTP response is the `ack` (status 200) or the `error` (status 400).
+  For a `chat` the HTTP response is the `ack` (status 200) or the `error` (status 400).
+  For a receiver `ack` the response is empty (status 204).
+- **I'm alive:** `POST /sse/alive?user=<name>` (empty body, status 204) **every 3 s**.
+  The SSE stream only goes server -> client, so the server can't tell by itself that a phone
+  went into airplane mode. If a user sends nothing for 8 s, the server closes their stream.
+  Any POST from the user also counts as "alive".
 - In the browser: `new EventSource('/sse/events?user=bob')` (reconnects by itself).
-- A `: ping` comment is sent every 15 s to keep the stream alive.
 
 ## A vs B (for the report)
 
@@ -86,10 +105,11 @@ Phone A                          Server
 |---|---|---|
 | Connections | 1, both directions | 2 kinds: 1 stream (down) + 1 request per message (up) |
 | Overhead per sent message | Small frame header (2-14 bytes) | Full HTTP request + headers every time |
-| ACK travels | As a separate frame on the socket | As the HTTP response |
+| Server ACK travels | As a separate frame on the socket | As the HTTP response |
+| Receiver ACK travels | As a frame on the same socket | As a new POST (response 204) |
 | Browser support | `WebSocket` | `EventSource` + `fetch` |
 | Auto-reconnect | Client must code it | Built into `EventSource` |
-| Dead-client detection | WebSocket ping/pong every 15 s | `: ping` comment every 15 s |
+| Dead-client detection | Server pings every 4 s, browser pongs automatically (≤ 8 s) | Client POSTs "alive" every 3 s, server closes after 8 s of silence |
 
 ## Plugging the protocols into the server
 

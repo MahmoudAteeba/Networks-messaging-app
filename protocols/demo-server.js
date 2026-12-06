@@ -11,7 +11,7 @@
  *
  * The "hub" here is as simple as possible: it forwards a chat message to the
  * receiver if they are online right now, and ACKs the sender. (No offline
- * queue and no duplicate filtering: that is the real server's job.)
+ * queue, no resending and no duplicate filtering: that is the real server's job.)
  */
 
 const http = require('http');
@@ -26,6 +26,7 @@ const metrics = require('../server/metrics');
  * username we keep a Set of "send" functions (one per open connection).
  */
 const onlineUsers = new Map(); // username -> Set of send functions
+const receiverAcks = [];       // every receiver ACK that arrived: { user, id }
 
 const hub = {
   onConnect(user, send) {
@@ -48,8 +49,16 @@ const hub = {
   },
 
   onMessage(user, message, reply) {
+    // A receiver ACK: "<user> got message <id>". The real server uses this to
+    // remove the message from its "not delivered yet" list. The demo only
+    // remembers it, so the test can check that it arrived.
+    if (message.type === format.TYPES.ACK) {
+      receiverAcks.push({ user: user, id: message.id });
+      return;
+    }
+
     if (message.type !== format.TYPES.CHAT) {
-      reply(format.createError('Clients can only send "chat" messages', message.id));
+      reply(format.createError('Clients can only send "chat" or "ack" messages', message.id));
       return;
     }
 
@@ -96,4 +105,4 @@ if (require.main === module) {
   startDemoServer(Number(process.env.PORT) || 3000);
 }
 
-module.exports = { startDemoServer };
+module.exports = { startDemoServer, receiverAcks };
