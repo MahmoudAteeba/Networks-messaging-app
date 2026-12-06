@@ -74,7 +74,25 @@ async function main() {
   alice.send(chat(A, B, 'live message', id2));
   await wait(300);
   check(chatsWithId(bob, id2).length === 1, 'bob received it immediately, once');
+  console.log('\n6) carol crashes (connection killed without closing properly)');
+  const C = 'carol' + Date.now();
+  const carol = await connect(C);
+  carol.terminate(); // like a phone losing Wi-Fi or the app being killed
+  await wait(300);
+  const id3 = crypto.randomUUID();
+  alice.send(chat(A, B, 'still working?', id3));
+  await wait(300);
+  check(chatsWithId(bob, id3).length === 1, 'alice and bob can still chat after carol crashed');
 
+  console.log('\n7) a message to carol while she is gone is kept for her');
+  const id4 = crypto.randomUUID();
+  alice.send(chat(A, C, 'see this when you are back', id4));
+  await wait(300);
+  check(acksWithId(alice, id4).length === 1, 'server accepted the message for carol');
+  const carolAgain = await connect(C);
+  await wait(300);
+  check(chatsWithId(carolAgain, id4).length === 1, 'carol got it as soon as she reconnected');
+  carolAgain.close();
   alice.close();
   bob.close();
   console.log(failures === 0 ? '\nAll checks passed.' : '\n' + failures + ' check(s) failed.');
