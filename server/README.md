@@ -6,4 +6,4 @@
 - Message IDs + ACKs (no loss, no duplication)
 - Offline message queue, delivered on reconnect
 - Graceful handling of closed sockets
-- Live metrics (active connections, message rates)
+- Live metrics (active connections, message rates) - written by Person 2
