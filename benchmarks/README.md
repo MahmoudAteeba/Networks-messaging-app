@@ -1,6 +1,6 @@
 # benchmarks/
 
-**Owner: Person 3 - Performance evaluation**
+**Owner: Person 4 - Performance evaluation**
 
 - Latency
 - Protocol A vs Protocol B comparison
