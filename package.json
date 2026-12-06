@@ -1,0 +1,13 @@
+{
+  "name": "networks-messaging-app",
+  "version": "1.0.0",
+  "description": "Real-time client-server messaging system - CSEN 503 project",
+  "private": true,
+  "scripts": {
+    "demo": "node protocols/demo-server.js",
+    "test:protocols": "node protocols/test-protocols.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
