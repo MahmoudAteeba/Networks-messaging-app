@@ -53,6 +53,9 @@ Error: `{ "type": "error", "id": "<id or null>", "reason": "...", "timestamp": .
 - Each WebSocket text frame = exactly one JSON message.
 - Client sends a `chat` -> server answers on the same connection with `ack` or `error`.
 - Incoming messages arrive on the same connection at any time.
+- Heartbeat: the server sends a WebSocket `ping` every 15 s; the browser answers `pong`
+  automatically. A client that misses a pong (e.g. phone lost Wi-Fi) is disconnected,
+  so the metrics never count "ghost" connections.
 
 ```
 Phone A                          Server
@@ -86,6 +89,7 @@ Phone A                          Server
 | ACK travels | As a separate frame on the socket | As the HTTP response |
 | Browser support | `WebSocket` | `EventSource` + `fetch` |
 | Auto-reconnect | Client must code it | Built into `EventSource` |
+| Dead-client detection | WebSocket ping/pong every 15 s | `: ping` comment every 15 s |
 
 ## Plugging the protocols into the server
 

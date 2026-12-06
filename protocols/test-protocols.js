@@ -12,6 +12,7 @@
  *   - we send a broken message and expect an error (not a crash)
  *   - we check the metrics numbers
  *   - alice disconnects, and bob must still work (closed sockets handled gracefully)
+ *   - a "ghost" client that stops answering pings is removed (heartbeat)
  */
 
 const WebSocket = require('ws');
@@ -19,6 +20,7 @@ const format = require('./message-format');
 const { startDemoServer } = require('./demo-server');
 
 const PORT = 3999;
+const HEARTBEAT_MS = 300; // much shorter than the real 15 s, so the test is quick
 const BASE = 'http://localhost:' + PORT;
 
 let failures = 0;
@@ -88,7 +90,7 @@ async function getMetrics() {
 }
 
 async function main() {
-  const server = startDemoServer(PORT);
+  const server = startDemoServer(PORT, HEARTBEAT_MS);
   await new Promise((resolve) => server.on('listening', resolve));
 
   const alice = await connectWebSocket('alice');
@@ -140,6 +142,18 @@ async function main() {
   const m4 = format.createChatMessage('bob', 'alice', 'are you there?');
   const answer4 = await postMessage('bob', format.encode(m4));
   check(answer4.status === 200 && answer4.body.type === 'ack', 'bob can still send after alice left');
+
+  console.log('\n6) Heartbeat: a client that vanished without closing is removed');
+  // "ghost" connects but never answers pings (autoPong: false), like a phone that lost Wi-Fi.
+  const ghost = new WebSocket('ws://localhost:' + PORT + '/ws?user=ghost', { autoPong: false });
+  ghost.on('error', () => {}); // the server will cut it off; that is expected
+  await new Promise((resolve) => ghost.on('open', resolve));
+  const withGhost = await getMetrics();
+  check(withGhost.protocols.A.activeConnections === 1, 'ghost counted as connected at first');
+  await new Promise((resolve) => setTimeout(resolve, HEARTBEAT_MS * 3 + 200)); // a few heartbeat rounds
+  const afterGhost = await getMetrics();
+  check(afterGhost.protocols.A.activeConnections === 0, 'server removed ghost after it missed a ping');
+  check(afterGhost.protocols.B.activeConnections === 1, 'bob (Protocol B) still connected');
 
   bob.close();
   server.close();

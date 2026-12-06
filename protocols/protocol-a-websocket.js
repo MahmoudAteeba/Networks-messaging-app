@@ -17,6 +17,9 @@
  *   3. Server replies on the same connection with an "ack" (it got the message)
  *                or an "error" (the message was wrong).
  *   4. Messages for you arrive on the same connection at any time (full-duplex).
+ *   5. Heartbeat: every 15 s the server sends a WebSocket "ping". The client's
+ *      browser answers "pong" automatically. No pong before the next ping means
+ *      the phone is gone (e.g. lost Wi-Fi), so the server closes that connection.
  *
  * This file only speaks the protocol. Deciding WHO gets a message
  * (routing, offline queue, ...) is the server's job: we hand every message to
@@ -29,6 +32,7 @@ const metrics = require('../server/metrics');
 
 const PROTOCOL_NAME = 'A';
 const PATH = '/ws';
+const HEARTBEAT_MS = 15 * 1000; // how often we check that each client is still there
 
 /**
  * Start Protocol A on an existing HTTP server.
@@ -40,9 +44,30 @@ const PATH = '/ws';
  *                      hub.onDisconnect(user, send)         - a client left
  *                    `send(message)` delivers a message to that client.
  *                    `reply(message)` answers the sender (for the ack / error).
+ * @param heartbeatMs (optional) time between pings, 15 s by default
  */
-function attach(httpServer, hub) {
+function attach(httpServer, hub, heartbeatMs) {
   const wss = new WebSocketServer({ server: httpServer, path: PATH });
+
+  // HEARTBEAT: find clients that disappeared without closing the connection.
+  // If a phone loses Wi-Fi, no "close" ever arrives, so without this the server
+  // would think it is still connected (and the metrics would be wrong).
+  // Each round: a client that did not answer the LAST ping is cut off;
+  // everyone else is marked "not alive yet" and gets a new ping.
+  const heartbeat = setInterval(function () {
+    for (const socket of wss.clients) {
+      if (socket.isAlive === false) {
+        socket.terminate(); // close it immediately -> the 'close' event below cleans up
+        continue;
+      }
+      socket.isAlive = false; // becomes true again when the pong comes back
+      socket.ping();
+    }
+  }, heartbeatMs || HEARTBEAT_MS);
+  heartbeat.unref(); // this timer alone should not keep the program running
+  wss.on('close', function () {
+    clearInterval(heartbeat);
+  });
 
   // This runs once for every new client.
   wss.on('connection', function (socket, request) {
@@ -57,6 +82,12 @@ function attach(httpServer, hub) {
     }
 
     metrics.connectionOpened(PROTOCOL_NAME);
+
+    // Heartbeat: the client is alive now, and again every time it answers a ping.
+    socket.isAlive = true;
+    socket.on('pong', function () {
+      socket.isAlive = true;
+    });
 
     /** Deliver one message to THIS client. Returns false if the socket is closed. */
     function send(message) {

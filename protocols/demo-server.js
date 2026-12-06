@@ -66,8 +66,11 @@ const hub = {
   },
 };
 
-/** Start the demo server on the given port. Returns the http server. */
-function startDemoServer(port) {
+/**
+ * Start the demo server on the given port. Returns the http server.
+ * `heartbeatMs` is optional (the test uses a short one so it doesn't wait 15 s).
+ */
+function startDemoServer(port, heartbeatMs) {
   const server = http.createServer(function (req, res) {
     // Ask each part in turn: "is this request yours?"
     if (metrics.handleRequest(req, res)) return;
@@ -78,7 +81,7 @@ function startDemoServer(port) {
   });
 
   // Protocol A listens for WebSocket "upgrade" requests on the same server.
-  protocolA.attach(server, hub);
+  protocolA.attach(server, hub, heartbeatMs);
 
   server.listen(port, function () {
     console.log('[demo] listening on http://localhost:' + port);
