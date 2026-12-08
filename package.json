@@ -5,9 +5,11 @@
   "private": true,
   "scripts": {
     "demo": "node protocols/demo-server.js",
-    "test:protocols": "node protocols/test-protocols.js"
+    "test:protocols": "node protocols/test-protocols.js",
+    "test:e2ee": "node features/test-e2ee.js"
   },
   "dependencies": {
+    "crypto-js": "^4.2.0",
     "ws": "^8.18.0"
   }
 }
