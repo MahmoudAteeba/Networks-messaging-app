@@ -12,6 +12,7 @@
   #login { padding: 24px; }
   #chat { display: flex; flex-direction: column; }
   header { background: #0f5e5a; color: #fff; padding: 12px; }
+  select { display: block; margin-top: 6px; font: inherit; }
   .row { display: flex; gap: 8px; padding: 8px; }
   input { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid #9bb5b2; border-radius: 8px; }
   button { font: inherit; padding: 10px 14px; border: 0; border-radius: 8px; background: #0f5e5a; color: #fff; }
@@ -32,7 +33,9 @@
 </form>
 
 <main id="chat" hidden>
-  <header><b id="me"></b> <span id="status"></span></header>
+  <header><b id="me"></b> <span id="status"></span>
+    <select id="protocol" aria-label="Protocol"><option value="A">Protocol A (WebSocket)</option><option value="B">Protocol B (HTTP + SSE)</option></select>
+  </header>
   <form id="add" class="row"><input id="friend" maxlength="20" placeholder="Friend's name" autocomplete="off"><button>Open chat</button></form>
   <nav id="contacts"></nav>
   <section id="log"></section>
@@ -41,7 +44,8 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let me, socket, current = null;
+let me, socket, stream, retry, current = null;
+let streamBroken = false;
 let messages = []; // every chat we sent or received, saved on this phone
 
 const save = () => localStorage.setItem('chat:' + me, JSON.stringify(messages));
@@ -49,8 +53,21 @@ const other = (m) => (m.from === me ? m.to : m.from);
 // crypto.randomUUID() does not work on plain http:// addresses, so build our own id
 const makeId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
-function transmit(data) {
-  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
+const protocol = () => $('protocol').value;
+const query = () => '?user=' + encodeURIComponent(me);
+const setStatus = (text) => { $('status').textContent = '(' + text + ')'; };
+
+// Send one message to the server using the chosen protocol
+async function transmit(data) {
+  if (protocol() === 'A') {
+    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
+    return;
+  }
+  // Protocol B: one HTTP POST per message; the response is the server's ack or error
+  try {
+    const res = await fetch('/sse/send' + query(), { method: 'POST', body: JSON.stringify(data) });
+    if (res.status !== 204) handle(await res.json());
+  } catch (err) { /* offline: flush() sends it again later */ }
 }
 
 // Resend every message the server has not ACKed yet (no loss)
@@ -58,25 +75,61 @@ function flush() {
   messages.filter((m) => m.status === 'sending').forEach(({ status, ...m }) => transmit(m));
 }
 
-// Protocol A: one WebSocket for both directions
-function connect() {
-  socket = new WebSocket('ws://' + location.host + '/ws?user=' + encodeURIComponent(me));
-  socket.onopen = () => { $('status').textContent = '(online)'; flush(); };
-  socket.onclose = () => { $('status').textContent = '(reconnecting…)'; setTimeout(connect, 2000); };
-  socket.onmessage = (event) => {
-    const data = JSON.parse(event.data);
-    if (data.type === 'chat') {
-      // Show each id only once (no duplicates), but always ACK it
-      if (!messages.some((m) => m.id === data.id)) { messages.push(data); save(); }
-      transmit({ type: 'ack', id: data.id });
-      if (!current) current = data.from;
-    } else {
-      const mine = messages.find((m) => m.id === data.id && m.from === me);
-      if (mine) { mine.status = data.type === 'ack' ? 'sent' : 'failed'; save(); }
-    }
-    render();
-  };
+// A message arrived from the server (same rules for both protocols)
+function handle(data) {
+  if (data.type === 'chat') {
+    // Show each id only once (no duplicates), but always ACK it
+    if (!messages.some((m) => m.id === data.id)) { messages.push(data); save(); }
+    transmit({ type: 'ack', id: data.id });
+    if (!current) current = data.from;
+  } else {
+    const mine = messages.find((m) => m.id === data.id && m.from === me);
+    if (mine) { mine.status = data.type === 'ack' ? 'sent' : 'failed'; save(); }
+  }
+  render();
 }
+
+function disconnect() {
+  clearTimeout(retry);
+  if (socket) { socket.onopen = socket.onclose = socket.onmessage = null; socket.close(); socket = null; }
+  if (stream) { stream.close(); stream = null; }
+}
+
+function connect() {
+  disconnect();
+  streamBroken = false;
+  setStatus('connecting…');
+  const online = () => { setStatus('online'); flush(); };
+  if (protocol() === 'A') {
+    // Protocol A: one WebSocket for both directions; we reconnect ourselves
+    socket = new WebSocket('ws://' + location.host + '/ws' + query());
+    socket.onopen = online;
+    socket.onmessage = (event) => handle(JSON.parse(event.data));
+    socket.onclose = () => { setStatus('reconnecting…'); retry = setTimeout(connect, 2000); };
+  } else {
+    // Protocol B: an event stream to receive; EventSource reconnects by itself
+    stream = new EventSource('/sse/events' + query());
+    stream.onopen = online;
+    stream.onerror = () => setStatus('reconnecting…');
+    stream.addEventListener('chat', (event) => handle(JSON.parse(event.data)));
+  }
+}
+
+// Protocol B: tell the server "I'm alive" every 3 s
+async function heartbeat() {
+  if (protocol() !== 'B') return;
+  try {
+    await fetch('/sse/alive' + query(), { method: 'POST' });
+    if (streamBroken) connect(); // the network is back: open a fresh stream
+  } catch (err) {
+    streamBroken = true;
+    setStatus('offline');
+  }
+}
+
+// Reconnect as soon as the phone's network comes back (e.g. after airplane mode)
+window.addEventListener('offline', () => { disconnect(); setStatus('offline'); });
+window.addEventListener('online', () => { if (me) connect(); });
 
 function render() {
   const names = new Set(messages.map(other));
@@ -107,10 +160,14 @@ function join(name) {
   $('me').textContent = me;
   $('login').hidden = true;
   $('chat').hidden = false;
+  $('protocol').value = sessionStorage.getItem('protocol') || 'A';
   render();
   connect();
   setInterval(flush, 5000);
+  setInterval(heartbeat, 3000);
 }
+
+$('protocol').onchange = () => { sessionStorage.setItem('protocol', protocol()); connect(); };
 
 // Names are lower-cased so "Ahmed" and "ahmed" are the same person
 const clean = (value) => value.trim().toLowerCase();
