@@ -24,6 +24,9 @@
   .msg.mine { align-self: flex-end; background: #c4e8dc; }
   .msg small { display: block; font-size: 12px; opacity: .65; }
   [hidden] { display: none !important; }
+  .e2ee { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+  .e2ee label { display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .e2ee input[type="password"] { padding: 4px 8px; border: 0; border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -35,6 +38,10 @@
 <main id="chat" hidden>
   <header><b id="me"></b> <span id="status"></span>
     <select id="protocol" aria-label="Protocol"><option value="A">Protocol A (WebSocket)</option><option value="B">Protocol B (HTTP + SSE)</option></select>
+      <div class="e2ee">
+      <label><input id="e2eeOn" type="checkbox"> E2EE</label>
+      <input id="e2eeKey" type="password" maxlength="64" placeholder="Shared secret key" autocomplete="off">
+    </div>
   </header>
   <form id="add" class="row"><input id="friend" maxlength="20" placeholder="Friend's name" autocomplete="off"><button>Open chat</button></form>
   <nav id="contacts"></nav>
@@ -42,6 +49,8 @@
   <form id="send" class="row"><input id="text" maxlength="1000" placeholder="Message" autocomplete="off"><button>Send</button></form>
 </main>
 
+<script src="/features/crypto-js.js"></script>
+<script src="/features/e2ee.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let me, socket, stream, retry, current = null;
@@ -144,9 +153,16 @@ function render() {
   $('log').replaceChildren(...messages.filter((m) => other(m) === current).map((m) => {
     const div = document.createElement('div');
     div.className = 'msg' + (m.from === me ? ' mine' : '');
-    div.textContent = m.text; // textContent: typed HTML is shown as text, never run
+    let shown = m.text;
+    let tag = '';
+    if (E2EE.isEncrypted(m.text)) {
+      const res = E2EE.decrypt(m.text, $('e2eeKey').value);
+      shown = res.ok ? res.text : '[Encrypted] ' + m.text.slice(0, 28) + '...';
+      tag = res.ok ? ' [E2EE]' : ' [locked]';
+    }
+    div.textContent = shown;
     const info = document.createElement('small');
-    info.textContent = new Date(m.timestamp).toLocaleTimeString() + (m.from === me ? ' ' + m.status : '');
+    info.textContent = new Date(m.timestamp).toLocaleTimeString() + tag + (m.from === me ? ' ' + m.status : '');
     div.append(info);
     return div;
   }));
@@ -161,6 +177,8 @@ function join(name) {
   $('login').hidden = true;
   $('chat').hidden = false;
   $('protocol').value = sessionStorage.getItem('protocol') || 'A';
+  $('e2eeOn').checked = sessionStorage.getItem('e2eeOn') === '1';
+  $('e2eeKey').value = sessionStorage.getItem('e2eeKey') || '';
   render();
   connect();
   setInterval(flush, 5000);
@@ -168,6 +186,8 @@ function join(name) {
 }
 
 $('protocol').onchange = () => { sessionStorage.setItem('protocol', protocol()); connect(); };
+$('e2eeOn').onchange = () => { sessionStorage.setItem('e2eeOn', $('e2eeOn').checked ? '1' : '0'); render(); };
+$('e2eeKey').oninput = () => { sessionStorage.setItem('e2eeKey', $('e2eeKey').value); render(); };
 
 // Names are lower-cased so "Ahmed" and "ahmed" are the same person
 const clean = (value) => value.trim().toLowerCase();
@@ -182,7 +202,14 @@ $('send').onsubmit = (e) => {
   e.preventDefault();
   const text = $('text').value.trim();
   if (!text || !current) return;
-  const message = { type: 'chat', id: makeId(), from: me, to: current, text, timestamp: Date.now() };
+  let payload = text;
+  if ($('e2eeOn').checked) {
+    const key = $('e2eeKey').value;
+    if (!key) { $('e2eeKey').focus(); return; }
+    payload = E2EE.encrypt(text, key);
+    if (payload.length > 1000) { alert('Message too long for encryption'); return; }
+  }
+  const message = { type: 'chat', id: makeId(), from: me, to: current, text: payload, timestamp: Date.now() };
   messages.push({ ...message, status: 'sending' });
   save();
   transmit(message);

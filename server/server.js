@@ -6,6 +6,7 @@ const protocolB = require('../protocols/protocol-b-sse');
 const format = require('../protocols/message-format');
 const metrics = require('./metrics');
 const client = require('../client/serve');
+const e2ee = require('../features/e2ee');
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -92,6 +93,7 @@ const hub = {
 
 const server = http.createServer(function (req, res) {
   if (client.handleRequest(req, res)) return;
+  if (e2ee.handleRequest(req, res)) return;
   if (metrics.handleRequest(req, res)) return;
   if (protocolB.handleRequest(req, res, hub)) return;
   res.writeHead(404, { 'Content-Type': 'text/plain' });
