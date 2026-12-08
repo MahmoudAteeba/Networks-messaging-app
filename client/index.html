@@ -28,12 +28,15 @@
 </head>
 <body>
 <form id="login">
-  <h1>Choose your name</h1>
-  <div class="row"><input id="name" required maxlength="20" autocomplete="off" aria-label="Your name"><button>Join</button></div>
+  <h1>Log in</h1>
+  <div class="row"><input id="name" required maxlength="20" placeholder="Username" autocomplete="username"></div>
+  <div class="row"><input id="password" type="password" required minlength="6" placeholder="Password (6+ characters)" autocomplete="current-password"></div>
+  <div class="row"><button value="login">Log in</button><button value="register">Register</button></div>
+  <p id="problem" role="alert"></p>
 </form>
 
 <main id="chat" hidden>
-  <header><b id="me"></b> <span id="status"></span>
+  <header><b id="me"></b> <span id="status"></span> <button id="logout" type="button">Log out</button>
     <select id="protocol" aria-label="Protocol"><option value="A">Protocol A (WebSocket)</option><option value="B">Protocol B (HTTP + SSE)</option></select>
   </header>
   <form id="add" class="row"><input id="friend" maxlength="20" placeholder="Friend's name" autocomplete="off"><button>Open chat</button></form>
@@ -44,7 +47,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let me, socket, stream, retry, current = null;
+let me, token, socket, stream, retry, current = null;
 let streamBroken = false;
 let messages = []; // every chat we sent or received, saved on this phone
 
@@ -54,7 +57,7 @@ const other = (m) => (m.from === me ? m.to : m.from);
 const makeId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
 const protocol = () => $('protocol').value;
-const query = () => '?user=' + encodeURIComponent(me);
+const query = () => '?user=' + encodeURIComponent(me) + '&token=' + token;
 const setStatus = (text) => { $('status').textContent = '(' + text + ')'; };
 
 // Send one message to the server using the chosen protocol
@@ -99,7 +102,7 @@ function connect() {
   disconnect();
   streamBroken = false;
   setStatus('connecting…');
-  const online = () => { setStatus('online'); flush(); };
+  const online = () => { setStatus('online'); loadHistory(); flush(); };
   if (protocol() === 'A') {
     // Protocol A: one WebSocket for both directions; we reconnect ourselves
     socket = new WebSocket('ws://' + location.host + '/ws' + query());
@@ -113,6 +116,27 @@ function connect() {
     stream.onerror = () => setStatus('reconnecting…');
     stream.addEventListener('chat', (event) => handle(JSON.parse(event.data)));
   }
+}
+
+function logout() {
+  sessionStorage.clear();
+  location.reload();
+}
+
+// Full history from the database, so it appears on any device
+async function loadHistory() {
+  try {
+    const res = await fetch('/history' + query());
+    if (res.status === 401) return logout();
+    for (const m of await res.json()) {
+      const old = messages.find((x) => x.id === m.id);
+      if (m.from === me) m.status = 'sent';
+      if (old) Object.assign(old, m); else messages.push(m);
+    }
+    messages.sort((a, b) => a.timestamp - b.timestamp);
+    save();
+    render();
+  } catch (err) { /* offline: tried again on the next connect */ }
 }
 
 // Protocol B: tell the server "I'm alive" every 3 s
@@ -155,7 +179,6 @@ function render() {
 
 function join(name) {
   me = name;
-  sessionStorage.setItem('me', me);
   messages = JSON.parse(localStorage.getItem('chat:' + me) || '[]');
   $('me').textContent = me;
   $('login').hidden = true;
@@ -172,7 +195,21 @@ $('protocol').onchange = () => { sessionStorage.setItem('protocol', protocol());
 // Names are lower-cased so "Ahmed" and "ahmed" are the same person
 const clean = (value) => value.trim().toLowerCase();
 
-$('login').onsubmit = (e) => { e.preventDefault(); if (clean($('name').value)) join(clean($('name').value)); };
+$('login').onsubmit = async (e) => {
+  e.preventDefault();
+  const username = clean($('name').value);
+  const res = await fetch('/' + e.submitter.value, {
+    method: 'POST',
+    body: JSON.stringify({ username, password: $('password').value }),
+  });
+  const answer = await res.json();
+  if (!res.ok) { $('problem').textContent = answer.error; return; }
+  token = answer.token;
+  sessionStorage.setItem('me', username);
+  sessionStorage.setItem('token', token);
+  join(username);
+};
+$('logout').onclick = logout;
 $('add').onsubmit = (e) => {
   e.preventDefault();
   const name = clean($('friend').value);
@@ -190,7 +227,8 @@ $('send').onsubmit = (e) => {
   render();
 };
 
-if (sessionStorage.getItem('me')) join(sessionStorage.getItem('me'));
+token = sessionStorage.getItem('token');
+if (token) join(sessionStorage.getItem('me'));
 </script>
 </body>
 </html>

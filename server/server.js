@@ -5,20 +5,20 @@ const protocolA = require('../protocols/protocol-a-websocket');
 const protocolB = require('../protocols/protocol-b-sse');
 const format = require('../protocols/message-format');
 const metrics = require('./metrics');
+const accounts = require('../features/accounts');
+
+// Login is required unless AUTH=off (only for running the old tests)
+const AUTH = process.env.AUTH !== 'off';
+function allowed(req) {
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  return !AUTH || accounts.tokenIsValid(q.get('user'), q.get('token'));
+}
 const client = require('../client/serve');
 
 const PORT = Number(process.env.PORT) || 3000;
 
 // username -> Set of send functions (one per open connection)
 const onlineUsers = new Map();
-
-// username -> Map(id -> message): messages sent TO this user that
-// they have not ACKed yet. Covers offline users (#4) and messages
-// lost when a phone drops before the server notices (#3).
-const pending = new Map();
-
-// ids of chats the server already accepted, to spot resends (#3)
-const seenIds = new Set();
 
 // Send a message to every open connection of a user.
 // If the user is offline, nothing happens: it stays in pending.
@@ -41,11 +41,7 @@ const hub = {
     console.log('[server] ' + user + ' connected');
 
     // Instant sync: send everything they missed while offline (#4)
-    const waiting = pending.get(user);
-    if (waiting) {
-      for (const message of waiting.values()) send(message);
-      console.log('[server] sent ' + waiting.size + ' pending message(s) to ' + user);
-    }
+    for (const message of accounts.pendingFor(user)) send(message);
   },
 
   onDisconnect(user, send) {
@@ -58,13 +54,9 @@ const hub = {
   },
 
   onMessage(user, message, reply) {
-    // Receiver ACK: "user got message <id>" -> stop keeping it
+    // Receiver ACK: "user got message <id>" -> stop resending it
     if (message.type === format.TYPES.ACK) {
-      const waiting = pending.get(user);
-      if (waiting) {
-        waiting.delete(message.id);
-        if (waiting.size === 0) pending.delete(user);
-      }
+      accounts.markDelivered(message.id, user);
       return;
     }
 
@@ -73,17 +65,13 @@ const hub = {
       return;
     }
 
-    // Resend of a chat we already have: ACK again, don't deliver twice
-    if (seenIds.has(message.id)) {
-      reply(format.createAck(message.id));
+    if (AUTH && !accounts.userExists(message.to)) {
+      reply(format.createError('No such user', message.id));
       return;
     }
-    seenIds.add(message.id);
 
-    // Keep it until the receiver ACKs, then try to deliver now
-    if (!pending.has(message.to)) pending.set(message.to, new Map());
-    pending.get(message.to).set(message.id, message);
-    deliver(message.to, message);
+    // Save first, then deliver. A resend is not saved or delivered twice.
+    if (accounts.saveMessage(message)) deliver(message.to, message);
 
     // Server ACK to the sender: "the server has it"
     reply(format.createAck(message.id));
@@ -93,12 +81,19 @@ const hub = {
 const server = http.createServer(function (req, res) {
   if (client.handleRequest(req, res)) return;
   if (metrics.handleRequest(req, res)) return;
+  if (accounts.handleRequest(req, res)) return;
+  if (req.url.startsWith('/sse/') && !allowed(req)) { // Protocol B login check
+    res.writeHead(401);
+    res.end();
+    return;
+  }
   if (protocolB.handleRequest(req, res, hub)) return;
   res.writeHead(404, { 'Content-Type': 'text/plain' });
   res.end('Not found');
 });
 
-protocolA.attach(server, hub);
+const wss = protocolA.attach(server, hub);
+wss.options.verifyClient = (info) => allowed(info.req); // Protocol A login check
 
 // '0.0.0.0' = accept phones on the Wi-Fi, not only this laptop
 server.listen(PORT, '0.0.0.0', function () {
