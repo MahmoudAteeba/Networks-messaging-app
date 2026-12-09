@@ -33,7 +33,9 @@ async function getMetrics() {
 async function startServer() {
   if (process.env.BASE_URL) return null;
   const proc = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], {
-    env: { ...process.env, PORT: String(PORT) },
+    // Test mode: no login and a throw-away in-memory database, so the
+    // benchmark clients can connect and the real chat.db is not touched.
+    env: { ...process.env, PORT: String(PORT), AUTH: 'off', DB_FILE: ':memory:' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   for (let i = 0; i < 50; i++) {
