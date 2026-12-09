@@ -4,6 +4,9 @@
   "description": "Real-time client-server messaging system - CSEN 503 project",
   "private": true,
   "scripts": {
+    "start": "node server/server.js",
+    "start:test": "node server/server.js --no-auth",
+    "test:server": "node server/test-server.js",
     "demo": "node protocols/demo-server.js",
     "test:protocols": "node protocols/test-protocols.js",
     "test:e2ee": "node features/test-e2ee.js",
