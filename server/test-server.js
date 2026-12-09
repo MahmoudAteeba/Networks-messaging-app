@@ -1,6 +1,10 @@
 // server/test-server.js - tests for Person 1's server
-// 1) Start the server in one terminal:   node server/server.js
-// 2) Run this in a second terminal:      node server/test-server.js
+// 1) Start the server in TEST MODE (login off) in one terminal:
+//      node server/server.js --no-auth      (or: npm run start:test)
+// 2) Run this in a second terminal:
+//      node server/test-server.js           (or: npm run test:server)
+// The test clients connect without a login token, so the normal server
+// (login on) would reject them.
 const WebSocket = require('ws');
 const crypto = require('crypto');
 
