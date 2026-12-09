@@ -14,6 +14,7 @@ function allowed(req) {
   return !AUTH || accounts.tokenIsValid(q.get('user'), q.get('token'));
 }
 const client = require('../client/serve');
+const e2ee = require('../features/e2ee');
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -80,6 +81,7 @@ const hub = {
 
 const server = http.createServer(function (req, res) {
   if (client.handleRequest(req, res)) return;
+  if (e2ee.handleRequest(req, res)) return;
   if (metrics.handleRequest(req, res)) return;
   if (accounts.handleRequest(req, res)) return;
   if (req.url.startsWith('/sse/') && !allowed(req)) { // Protocol B login check
