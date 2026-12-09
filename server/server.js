@@ -7,8 +7,9 @@ const format = require('../protocols/message-format');
 const metrics = require('./metrics');
 const accounts = require('../features/accounts');
 
-// Login is required unless AUTH=off (only for running the old tests)
-const AUTH = process.env.AUTH !== 'off';
+// Login is required. Start with --no-auth (npm run start:test) or AUTH=off only
+// for the automatic tests and benchmarks, which connect without logging in.
+const AUTH = process.env.AUTH !== 'off' && !process.argv.includes('--no-auth');
 function allowed(req) {
   const q = new URL(req.url, 'http://localhost').searchParams;
   return !AUTH || accounts.tokenIsValid(q.get('user'), q.get('token'));
@@ -22,7 +23,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const onlineUsers = new Map();
 
 // Send a message to every open connection of a user.
-// If the user is offline, nothing happens: it stays in pending.
+// If the user is offline, nothing happens: it stays in the database (delivered = 0).
 function deliver(user, message) {
   const connections = onlineUsers.get(user);
   if (!connections) return;
@@ -71,6 +72,9 @@ const hub = {
       return;
     }
 
+    // Log every chat. With E2EE on, this shows the server only ever sees ciphertext.
+    console.log('[server] ' + message.from + ' -> ' + message.to + ': ' + message.text);
+
     // Save first, then deliver. A resend is not saved or delivered twice.
     if (accounts.saveMessage(message)) deliver(message.to, message);
 
@@ -99,7 +103,7 @@ wss.options.verifyClient = (info) => allowed(info.req); // Protocol A login chec
 
 // '0.0.0.0' = accept phones on the Wi-Fi, not only this laptop
 server.listen(PORT, '0.0.0.0', function () {
-  console.log('[server] running on port ' + PORT);
+  console.log('[server] running on port ' + PORT + (AUTH ? '' : ' (TEST MODE: login is off)'));
   for (const list of Object.values(os.networkInterfaces())) {
     for (const addr of list) {
       if (addr.family === 'IPv4' && !addr.internal) {
