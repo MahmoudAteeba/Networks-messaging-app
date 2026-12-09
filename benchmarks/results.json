@@ -1,0 +1,91 @@
+{
+  "timestamp": "2026-12-08T15:30:10.949Z",
+  "target": "http://127.0.0.1:3100",
+  "nodeVersion": "v26.14.0",
+  "protocolComparison": {
+    "protocolA": {
+      "protocol": "Protocol A (WebSocket)",
+      "messages": 100,
+      "count": 100,
+      "avgMs": 0.09,
+      "minMs": 0.04,
+      "p50Ms": 0.08,
+      "p95Ms": 0.18,
+      "maxMs": 0.45,
+      "throughputMsgPerSec": 19198.28,
+      "avgServerBytesPerMsg": 577.8
+    },
+    "protocolB": {
+      "protocol": "Protocol B (HTTP + SSE)",
+      "messages": 100,
+      "count": 100,
+      "avgMs": 0.6,
+      "minMs": 0.28,
+      "p50Ms": 0.57,
+      "p95Ms": 0.94,
+      "maxMs": 2.05,
+      "throughputMsgPerSec": 2181.41,
+      "avgServerBytesPerMsg": 638.8
+    }
+  },
+  "encryptionComparison": {
+    "messages": 100,
+    "unencrypted": {
+      "mode": "Unencrypted",
+      "count": 100,
+      "avgMs": 0.09,
+      "minMs": 0.06,
+      "p50Ms": 0.07,
+      "p95Ms": 0.16,
+      "maxMs": 0.19,
+      "avgPayloadBytes": 212.9
+    },
+    "encrypted": {
+      "mode": "Encrypted (E2EE)",
+      "count": 100,
+      "avgMs": 0.35,
+      "minMs": 0.23,
+      "p50Ms": 0.31,
+      "p95Ms": 0.53,
+      "maxMs": 1.56,
+      "avgPayloadBytes": 289
+    },
+    "latencyOverheadMs": 0.26,
+    "sizeOverheadBytes": 76.1,
+    "sizeOverheadPct": 35.74
+  },
+  "scalability": [
+    {
+      "activeConnections": 4,
+      "totalMessages": 20,
+      "deliveredPct": 100,
+      "avgMs": 0.1,
+      "p95Ms": 0.23,
+      "throughputMsgPerSec": 15118.3
+    },
+    {
+      "activeConnections": 10,
+      "totalMessages": 50,
+      "deliveredPct": 100,
+      "avgMs": 0.2,
+      "p95Ms": 0.4,
+      "throughputMsgPerSec": 21361.13
+    },
+    {
+      "activeConnections": 20,
+      "totalMessages": 100,
+      "deliveredPct": 100,
+      "avgMs": 0.49,
+      "p95Ms": 1.22,
+      "throughputMsgPerSec": 19046.53
+    },
+    {
+      "activeConnections": 50,
+      "totalMessages": 250,
+      "deliveredPct": 100,
+      "avgMs": 0.69,
+      "p95Ms": 0.86,
+      "throughputMsgPerSec": 32641.34
+    }
+  ]
+}

@@ -6,7 +6,8 @@
   "scripts": {
     "demo": "node protocols/demo-server.js",
     "test:protocols": "node protocols/test-protocols.js",
-    "test:e2ee": "node features/test-e2ee.js"
+    "test:e2ee": "node features/test-e2ee.js",
+    "benchmark": "node benchmarks/run-benchmarks.js"
   },
   "dependencies": {
     "crypto-js": "^4.2.0",
