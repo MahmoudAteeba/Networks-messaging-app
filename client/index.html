@@ -14,7 +14,9 @@
   header { background: #0f5e5a; color: #fff; padding: 12px; }
   select { display: block; margin-top: 6px; font: inherit; }
   .row { display: flex; gap: 8px; padding: 8px; }
-  input { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid #9bb5b2; border-radius: 8px; }
+  input, textarea { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid #9bb5b2; border-radius: 8px; }
+  textarea { resize: none; }
+  #send button { align-self: flex-end; }
   button { font: inherit; padding: 10px 14px; border: 0; border-radius: 8px; background: #0f5e5a; color: #fff; }
   #contacts { display: flex; gap: 6px; padding: 0 8px; overflow-x: auto; }
   #contacts button { background: #cfdedc; color: #132a2a; }
@@ -49,7 +51,7 @@
   <form id="add" class="row"><input id="friend" maxlength="20" placeholder="Friend's name" autocomplete="off"><button>Open chat</button></form>
   <nav id="contacts"></nav>
   <section id="log"></section>
-  <form id="send" class="row"><input id="text" maxlength="1000" placeholder="Message" autocomplete="off"><button>Send</button></form>
+  <form id="send" class="row"><textarea id="text" rows="2" maxlength="1000" placeholder="Message (Enter = new line)" autocomplete="off"></textarea><button>Send</button></form>
 </main>
 
 <script src="/features/crypto-js.js"></script>
@@ -237,8 +239,9 @@ $('add').onsubmit = (e) => {
 };
 $('send').onsubmit = (e) => {
   e.preventDefault();
-  const text = $('text').value.trim();
-  if (!text || !current) return;
+  // Send exactly what was typed: line breaks, tabs and spaces are kept
+  const text = $('text').value;
+  if (!text.trim() || !current) return;
   let payload = text;
   if ($('e2eeOn').checked) {
     const key = $('e2eeKey').value;
@@ -252,6 +255,12 @@ $('send').onsubmit = (e) => {
   transmit(message);
   $('text').value = '';
   render();
+};
+
+// The box is multi-line: Enter adds a new line, the Send button sends.
+// On a laptop, Ctrl+Enter (or Cmd+Enter) also sends.
+$('text').onkeydown = (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('send').requestSubmit(); }
 };
 
 token = sessionStorage.getItem('token');
